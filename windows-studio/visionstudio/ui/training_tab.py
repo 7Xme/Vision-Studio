@@ -331,8 +331,13 @@ class TrainingTab(QWidget):
         if stats.labeled_images == 0:
             self.dataset_info.setText("No labeled images yet. Use the Labeling tab first.")
             self.dataset_info.setStyleSheet(f"color: {theme.WARNING};")
-        elif yaml_path.exists() and not self._job:
+        elif self._job is not None:
+            return  # keep the live training message on screen
+        elif yaml_path.exists():
             self.dataset_info.setText("Dataset prepared. Re-prepare after adding or editing labels.")
+            self.dataset_info.setStyleSheet(f"color: {theme.MUTED};")
+        else:
+            self.dataset_info.setText("Dataset not prepared yet. Press “Prepare dataset” before training.")
             self.dataset_info.setStyleSheet(f"color: {theme.MUTED};")
 
     def _refresh_stack_state(self) -> None:

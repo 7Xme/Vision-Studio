@@ -101,13 +101,20 @@ class OnnxDetector:
         except Exception:  # noqa: BLE001 - metadata is optional
             pass
         model_names = _parse_names(metadata)
-        self.class_names = list(class_names or []) or model_names or list(GENERIC_CLASSES)
-        if class_names and model_names and len(class_names) != len(model_names):
-            log.warning(
-                "Project classes (%d) differ from model metadata (%d). Labels may be misnamed.",
-                len(class_names),
-                len(model_names),
-            )
+        if model_names:
+            # The exported model's own names describe its output channels, so
+            # they take precedence over the project list for decoding.
+            self.class_names = list(model_names)
+            if class_names and len(class_names) != len(model_names):
+                log.warning(
+                    "Project classes (%d) differ from model metadata (%d). Labels may be misnamed.",
+                    len(class_names),
+                    len(model_names),
+                )
+        elif class_names:
+            self.class_names = list(class_names)
+        else:
+            self.class_names = list(GENERIC_CLASSES)
         self.path = path
         self.last_latency_ms = 0.0
 

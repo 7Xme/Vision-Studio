@@ -22,9 +22,15 @@ MAX_BUFFER = 8 * 1024 * 1024
 class MjpegStreamReader:
     """Background reader that exposes the newest JPEG frame."""
 
-    def __init__(self, url: str, timeout: tuple[float, float] = (5.0, 20.0)) -> None:
+    def __init__(
+        self,
+        url: str,
+        timeout: tuple[float, float] = (5.0, 20.0),
+        reconnect: bool = True,
+    ) -> None:
         self.url = url
         self.timeout = timeout
+        self.reconnect = reconnect
         self._lock = threading.Lock()
         self._frame: bytes | None = None
         self._sequence = 0
@@ -127,6 +133,8 @@ class MjpegStreamReader:
                     except Exception:  # noqa: BLE001
                         pass
             if self._stop.is_set():
+                break
+            if not self.reconnect:
                 break
             # Reset backoff once frames are flowing again.
             if self._frames > last_count:

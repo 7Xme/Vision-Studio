@@ -122,7 +122,7 @@ class MjpegSource(FrameSource):
         if self.is_running:
             return
         self._stop.clear()
-        self._reader = MjpegStreamReader(self.url)
+        self._reader = MjpegStreamReader(self.url, reconnect=self.reconnect)
         self._last_frame = None
         self._last_sequence = -1
         self._reader.start()
@@ -136,6 +136,7 @@ class MjpegSource(FrameSource):
 
     def _pump(self) -> None:
         import cv2
+        import numpy as np
 
         stalled = 0.0
         while not self._stop.is_set():
@@ -153,11 +154,18 @@ class MjpegSource(FrameSource):
             stalled = 0.0
             frame = self._reader.latest_jpeg()
             if frame is None:
+                self._last_sequence = sequence
+                error = self._reader.last_error
+                if error:
+                    self._raise_status(error)
                 self._stop.wait(0.02)
                 continue
             self._last_sequence = sequence
             self._last_frame = frame
-            image = cv2.imdecode(frame, cv2.IMREAD_COLOR)
+            try:
+                image = cv2.imdecode(np.frombuffer(frame, dtype=np.uint8), cv2.IMREAD_COLOR)
+            except cv2.error:
+                image = None
             if image is None:
                 self._raise_status("Received an undecodable frame")
                 continue

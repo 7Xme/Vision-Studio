@@ -24,8 +24,6 @@ from visionstudio.core.config import AppConfig  # noqa: E402
 from visionstudio.core.geometry import Box  # noqa: E402
 from visionstudio.core.project import Project  # noqa: E402
 from visionstudio.inference.demo import write_demo_model  # noqa: E402
-from visionstudio.streaming.sources import FolderSource  # noqa: E402
-from visionstudio.ui.inference_worker import InferenceWorker  # noqa: E402
 from visionstudio.ui.main_window import MainWindow  # noqa: E402
 from visionstudio.ui.theme import apply_theme  # noqa: E402
 

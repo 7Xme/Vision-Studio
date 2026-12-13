@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 from pathlib import Path
 
@@ -75,9 +76,7 @@ class InferenceTab(QWidget):
         )
         self._tts_available = True
         speaker = Pyttsx3Speaker()
-        try:
-            import pyttsx3  # noqa: F401
-        except ImportError:
+        if importlib.util.find_spec("pyttsx3") is None:
             speaker = NullSpeaker()
             self._tts_available = False
         self.narration = NarrationEngine(
