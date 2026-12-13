@@ -2,7 +2,6 @@ package com.visionstudio.streamer.camera
 
 import android.content.res.Configuration
 import android.util.Size
-import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
