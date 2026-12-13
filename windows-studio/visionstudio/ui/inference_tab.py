@@ -33,7 +33,14 @@ from ..core.config import AppConfig
 from ..core.labels import class_color
 from ..core.project import Project
 from ..inference.detector import ModelError, OnnxDetector
-from ..narration.narrator import NarrationEngine, NarrationSettings, NullSpeaker, Pyttsx3Speaker
+from ..narration.narrator import (
+    NarrationEngine,
+    NarrationSettings,
+    NullSpeaker,
+    PiperSpeaker,
+    Pyttsx3Speaker,
+    create_speaker,
+)
 from ..streaming.sources import FolderSource, FrameSource, MjpegSource, WebcamSource
 from . import theme
 from .inference_worker import InferenceWorker
@@ -74,11 +81,12 @@ class InferenceTab(QWidget):
             min_interval=config.narration_min_interval,
             mode=config.narration_mode,
         )
-        self._tts_available = True
-        speaker = Pyttsx3Speaker()
-        if importlib.util.find_spec("pyttsx3") is None:
-            speaker = NullSpeaker()
-            self._tts_available = False
+        speaker, resolved, message = create_speaker(
+            config.tts_engine, config.piper_model_path
+        )
+        self._tts_available = not isinstance(speaker, NullSpeaker)
+        self._tts_message = message
+        self._tts_engine_resolved = resolved
         self.narration = NarrationEngine(
             speaker=speaker, settings=settings, on_spoken=self.narrationSpoken.emit
         )
@@ -322,6 +330,35 @@ class InferenceTab(QWidget):
         form = QFormLayout()
         form.setSpacing(8)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+        self.tts_engine_combo = QComboBox()
+        self.tts_engine_combo.addItem("Auto (recommended)", "auto")
+        self.tts_engine_combo.addItem("Piper local model (offline)", "piper")
+        self.tts_engine_combo.addItem("Windows SAPI (pyttsx3)", "windows")
+        self.tts_engine_combo.currentIndexChanged.connect(self._on_tts_engine_changed)
+        form.addRow("Engine", self.tts_engine_combo)
+
+        self.piper_model_edit = QLineEdit()
+        self.piper_model_edit.setPlaceholderText("Path to Piper .onnx voice model")
+        self.piper_model_edit.editingFinished.connect(self._on_piper_model_changed)
+        browse_piper = QPushButton("Browse")
+        browse_piper.setObjectName("Ghost")
+        browse_piper.clicked.connect(self._pick_piper_model)
+        piper_row = QHBoxLayout()
+        piper_row.setSpacing(8)
+        piper_row.addWidget(self.piper_model_edit, 1)
+        piper_row.addWidget(browse_piper)
+        form.addRow("Piper model", piper_row)
+
+        piper_actions = QHBoxLayout()
+        piper_actions.setSpacing(8)
+        self.download_voice_button = QPushButton("Download small English voice")
+        self.download_voice_button.setObjectName("Ghost")
+        self.download_voice_button.clicked.connect(self._download_piper_voice)
+        piper_actions.addWidget(self.download_voice_button)
+        piper_actions.addStretch(1)
+        form.addRow("", piper_actions)
+
         self.cooldown_spin = QDoubleSpinBox()
         self.cooldown_spin.setRange(0.5, 60.0)
         self.cooldown_spin.setSingleStep(0.5)
@@ -382,14 +419,12 @@ class InferenceTab(QWidget):
         self.min_interval_spin.setValue(self.config.narration_min_interval)
         mode_index = self.mode_combo.findData(self.config.narration_mode)
         self.mode_combo.setCurrentIndex(max(0, mode_index))
+        engine_index = self.tts_engine_combo.findData(self.config.tts_engine)
+        self.tts_engine_combo.setCurrentIndex(max(0, engine_index))
+        self.piper_model_edit.setText(self.config.piper_model_path)
+        self.piper_model_edit.setCursorPosition(0)
         self._update_mute_button()
-        if not self._tts_available:
-            self.narration_check.setEnabled(False)
-            self.narration_check.setChecked(False)
-            self.tts_hint.setText("pyttsx3 is not installed - narration disabled. pip install pyttsx3")
-            self.tts_hint.setStyleSheet(f"color: {theme.DANGER};")
-        else:
-            self.tts_hint.setText("Windows SAPI voice. Speech is queued off the video thread.")
+        self._refresh_tts_status()
 
     def _persist_source(self) -> None:
         self.config.stream_url = self.url_edit.text().strip()

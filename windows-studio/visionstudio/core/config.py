@@ -31,6 +31,8 @@ class AppConfig:
     narration_cooldown: float = 4.0
     narration_min_interval: float = 2.5
     narration_mode: str = "scene"
+    tts_engine: str = "auto"  # auto | windows | piper
+    piper_model_path: str = ""
     auto_split_ratio: float = 0.2
     last_training_base: str = "yolov8n.pt"
 
