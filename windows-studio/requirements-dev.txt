@@ -1,0 +1,5 @@
+# Development / test extras (not needed to run the studio).
+-r requirements.txt
+pytest>=8.0
+pyflakes>=3.2
+onnx>=1.15

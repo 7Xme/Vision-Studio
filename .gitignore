@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Android / Gradle (see android-streamer/.gitignore too)
+.gradle/
+android-streamer/build/
+android-streamer/app/build/
+android-streamer/local.properties
+android-streamer/.idea/
+*.apk
+*.aab
+
+# Studio artifacts
+windows-studio/demo/*.onnx
+*.log

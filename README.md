@@ -31,7 +31,9 @@ Vision Studio/
 │
 ├── windows-studio/               Desktop studio (Python 3.13, PySide6)
 │   ├── run_studio.py             Entry point:  py run_studio.py
+│   ├── run_studio.bat            Double-click launcher for Windows
 │   ├── requirements.txt          Core runtime dependencies
+│   ├── requirements-dev.txt      pytest/pyflakes/onnx for development
 │   ├── requirements-training.txt Optional Ultralytics/PyTorch stack
 │   ├── visionstudio/
 │   │   ├── app.py                 QApplication bootstrap, logging, crash handler
@@ -228,12 +230,14 @@ pipeline (letterbox → ONNX Runtime → decode → NMS → narration) is exerci
 
 ```powershell
 cd windows-studio
+py -m pip install -r requirements-dev.txt
 py -m pytest -q
 ```
 
 Covers YOLO label round-trips, dataset split/export, MJPEG parsing across chunk
-boundaries, letterboxing, raw and NMS-included output decoding, class-aware NMS,
-narration cooldown/scene logic, training command building and the end-to-end demo model.
+boundaries, a real local MJPEG HTTP server, letterboxing, raw and NMS-included output
+decoding, class-aware NMS, narration cooldown/scene logic, training command building and
+the end-to-end demo model (49 tests).
 
 An offscreen UI smoke test renders all four tabs and runs real inference against the
 demo model:
