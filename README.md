@@ -45,7 +45,7 @@ Vision Studio/
 │   │   └── ui/                    Qt widgets, annotation canvas, four tabs
 │   ├── tools/make_demo_model.py   Build a synthetic ONNX detector for testing
 │   ├── tools/smoke_ui.py          End-to-end UI + inference smoke check
-│   └── tests/                     pytest suite (49 tests, no external network)
+│   └── tests/                     pytest suite (52 tests, no external network)
 │
 └── README.md
 ```
@@ -160,9 +160,11 @@ Create a project (**New project**) with a name, folder and initial classes
 | Webcam | A USB/built-in camera on the PC |
 | Image folder | Replay a folder of images |
 
-The right-hand card shows connection state, resolution and measured FPS. **Grab frame**
-saves the current view into `images/`; auto-capture and burst modes are available for
-building a dataset quickly. Bad URLs, unreachable phones and missing folders surface as
+The right-hand card shows connection state, resolution and measured FPS. **Capture frame**
+saves the current view into `images/`. **Auto-capture** grabs a frame immediately and
+then one *new* frame every interval (changing the interval applies live), and **Burst**
+saves N consecutive frames. All of it stops safely if the stream drops or the project
+closes. Bad URLs, unreachable phones and missing folders surface as
 clear error messages instead of hanging the UI.
 
 ### 2. Labeling
@@ -236,8 +238,8 @@ py -m pytest -q
 
 Covers YOLO label round-trips, dataset split/export, MJPEG parsing across chunk
 boundaries, a real local MJPEG HTTP server, letterboxing, raw and NMS-included output
-decoding, class-aware NMS, narration cooldown/scene logic, training command building and
-the end-to-end demo model (49 tests).
+decoding, class-aware NMS, narration cooldown/scene logic, training command building,
+capture-tab auto-capture behaviour and the end-to-end demo model (52 tests).
 
 An offscreen UI smoke test renders all four tabs and runs real inference against the
 demo model:

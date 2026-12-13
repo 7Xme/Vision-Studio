@@ -49,6 +49,7 @@ class CaptureTab(QWidget):
         self.source: FrameSource | None = None
         self._last_capture_seq = -1
         self._burst_remaining = 0
+        self._burst_stalls = 0
         self._capture_prefix = "frame"
         self._build_ui()
 
@@ -227,6 +228,7 @@ class CaptureTab(QWidget):
         self.interval_spin.setSingleStep(0.5)
         self.interval_spin.setValue(2.0)
         self.interval_spin.setSuffix(" s")
+        self.interval_spin.valueChanged.connect(self._on_interval_changed)
         auto_row.addWidget(self.auto_check)
         auto_row.addStretch(1)
         auto_row.addWidget(self.interval_spin)
@@ -355,6 +357,8 @@ class CaptureTab(QWidget):
             self._show_error(str(exc))
             return
         self.source = source
+        self._last_capture_seq = -1
+        self._burst_stalls = 0
         self.connect_button.setText("Disconnect")
         self.source_badge.setText("LIVE")
         self.source_badge.setObjectName("PillSuccess")
@@ -377,6 +381,8 @@ class CaptureTab(QWidget):
         self.stream_info.setText("No source connected")
         self.resolution_label.setText("-")
         self.fps_label.setText("- fps")
+        self._last_capture_seq = -1
+        self._burst_stalls = 0
         self.auto_check.setChecked(False)
         self._burst_timer.stop()
         self._burst_remaining = 0
@@ -405,7 +411,7 @@ class CaptureTab(QWidget):
             self.resolution_label.setText(f"{status.width} × {status.height}")
             self.fps_label.setText(f"{status.fps:.0f} fps")
             self.stream_info.setText(status.message)
-            if status.message.startswith("Live"):
+            if status.connected:
                 self.video.set_status(status.message, "live")
                 self.connection_status.set("Streaming", theme.SUCCESS)
                 self.error_label.setVisible(False)
@@ -419,54 +425,104 @@ class CaptureTab(QWidget):
         self._update_enabled()
 
     # ----------------------------------------------------------------- capture
-    def _capture_current(self) -> None:
+    def _set_feedback(self, text: str, color: str | None = None) -> None:
+        self.capture_feedback.setText(text)
+        self.capture_feedback.setStyleSheet(f"color: {color};" if color else "")
+
+    def _capture_problem(self) -> str | None:
+        """Explain why capture cannot run right now, or return None if it can."""
         if self.project is None:
-            self._show_error("Create or open a project before capturing frames.")
-            return
+            return "Open or create a project before capturing frames."
         source = self.source
         if source is None:
-            self._show_error("Connect a source first.")
+            return "Connect a source before capturing frames."
+        if not source.is_running:
+            return "The source has stopped - reconnect it before capturing."
+        return None
+
+    def _capture_current(self) -> None:
+        problem = self._capture_problem()
+        if problem is not None:
+            self._set_feedback(problem, theme.WARNING)
             return
-        packet = source.latest()
+        assert self.project is not None and self.source is not None
+        packet = self.source.latest()
         if packet is None:
-            self._show_error("No frame received yet.")
+            self._set_feedback("No frame received yet - waiting for the stream.", theme.TEXT_MUTED)
             return
         if packet.sequence == self._last_capture_seq:
-            self.capture_feedback.setText("Waiting for a new frame…")
+            self._set_feedback("Waiting for a new frame…", theme.TEXT_MUTED)
             return
         try:
             name = self.project.add_image_array(packet.image, prefix=self._capture_prefix)
         except ProjectError as exc:
-            self._show_error(str(exc))
+            self._set_feedback(f"Could not save frame: {exc}", theme.DANGER)
+            return
+        except OSError as exc:
+            self._set_feedback(f"Could not write the image: {exc}", theme.DANGER)
             return
         self._last_capture_seq = packet.sequence
-        self.capture_feedback.setText(f"Saved {name}")
-        self.capture_feedback.setStyleSheet(f"color: {theme.SUCCESS};")
+        if self._auto_timer.isActive():
+            self._set_feedback(
+                f"Saved {name} · auto every {self.interval_spin.value():.1f} s",
+                theme.SUCCESS,
+            )
+        else:
+            self._set_feedback(f"Saved {name}", theme.SUCCESS)
         self._refresh_stats()
         self.imagesAdded.emit([name])
 
+    def _on_interval_changed(self, seconds: float) -> None:
+        """Apply a new interval immediately instead of only on the next toggle."""
+        if self._auto_timer.isActive():
+            self._auto_timer.start(max(300, int(seconds * 1000)))
+            self._set_feedback(
+                f"Auto-capture on · every {seconds:.1f} s", theme.ACCENT
+            )
+
     def _toggle_auto(self, enabled: bool) -> None:
-        if enabled:
-            if self.project is None or self.source is None:
-                self.auto_check.setChecked(False)
-                self._show_error("Connect a source and open a project before auto-capture.")
-                return
-            self._auto_timer.start(int(self.interval_spin.value() * 1000))
-        else:
+        if not enabled:
             self._auto_timer.stop()
+            if self.source is not None:
+                self._set_feedback("Auto-capture stopped.", theme.TEXT_MUTED)
+            return
+        problem = self._capture_problem()
+        if problem is not None:
+            # Uncheck without re-entering this handler, then explain why.
+            self.auto_check.blockSignals(True)
+            self.auto_check.setChecked(False)
+            self.auto_check.blockSignals(False)
+            self._set_feedback(problem, theme.WARNING)
+            return
+        self._auto_timer.start(int(self.interval_spin.value() * 1000))
+        # Grab the current frame straight away; waiting a full interval feels broken.
+        self._capture_current()
 
     def _auto_capture(self) -> None:
-        if self.project is not None and self.source is not None:
+        problem = self._capture_problem()
+        if problem is not None:
+            self.auto_check.blockSignals(True)
+            self.auto_check.setChecked(False)
+            self.auto_check.blockSignals(False)
+            self._auto_timer.stop()
+            self._set_feedback(f"Auto-capture stopped. {problem}", theme.WARNING)
+            return
+        try:
             self._capture_current()
+        except Exception:  # noqa: BLE001 - a timer callback must not die silently
+            log.exception("Auto-capture failed")
+            self._set_feedback("Auto-capture hit an unexpected error - see the log.", theme.DANGER)
 
     def _start_burst(self) -> None:
-        if self.project is None or self.source is None:
-            self._show_error("Connect a source and open a project before a burst capture.")
+        problem = self._capture_problem()
+        if problem is not None:
+            self._set_feedback(problem, theme.WARNING)
             return
         self._burst_remaining = int(self.burst_spin.value())
+        self._burst_stalls = 0
         self._last_capture_seq = -1
         self._burst_timer.start()
-        self.capture_feedback.setText(f"Burst: capturing {self._burst_remaining} frames…")
+        self._set_feedback(f"Burst: capturing {self._burst_remaining} frames…", theme.ACCENT)
 
     def _burst_tick(self) -> None:
         if self._burst_remaining <= 0 or self.project is None or self.source is None:
@@ -474,15 +530,28 @@ class CaptureTab(QWidget):
             return
         packet = self.source.latest()
         if packet is not None and packet.sequence != self._last_capture_seq:
+            self._burst_stalls = 0
             self._capture_current()
-            self._burst_remaining -= 1
+            if self._last_capture_seq == packet.sequence:
+                self._burst_remaining -= 1
             if self._burst_remaining <= 0:
                 self._burst_timer.stop()
-                self.capture_feedback.setText(f"Burst complete - {self.project.stats().total_images} images in dataset.")
+                self._set_feedback(
+                    f"Burst complete - {self.project.stats().total_images} images in dataset.",
+                    theme.SUCCESS,
+                )
+            return
+        self._burst_stalls += 1
+        if self._burst_stalls >= 40:
+            self._burst_timer.stop()
+            self._burst_remaining = 0
+            self._set_feedback(
+                "Burst stopped - no new frames arrived from the source.", theme.WARNING
+            )
 
     def _import_images(self) -> None:
         if self.project is None:
-            self._show_error("Open a project before importing images.")
+            self._set_feedback("Open a project before importing images.", theme.WARNING)
             return
         files, _ = QFileDialog.getOpenFileNames(
             self,
@@ -498,12 +567,11 @@ class CaptureTab(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         if added:
-            self.capture_feedback.setText(f"Imported {len(added)} image(s).")
-            self.capture_feedback.setStyleSheet(f"color: {theme.SUCCESS};")
+            self._set_feedback(f"Imported {len(added)} image(s).", theme.SUCCESS)
             self._refresh_stats()
             self.imagesAdded.emit(added)
         else:
-            self._show_error("No supported images were imported.")
+            self._set_feedback("No supported images were imported.", theme.WARNING)
 
     def on_images_changed(self) -> None:
         self._refresh_stats()
