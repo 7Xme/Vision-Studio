@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import logging
 from pathlib import Path
 
@@ -37,8 +36,6 @@ from ..narration.narrator import (
     NarrationEngine,
     NarrationSettings,
     NullSpeaker,
-    PiperSpeaker,
-    Pyttsx3Speaker,
     create_speaker,
 )
 from ..streaming.sources import FolderSource, FrameSource, MjpegSource, WebcamSource
@@ -559,6 +556,115 @@ class InferenceTab(QWidget):
         self.config.narration_cooldown = self.narration.settings.cooldown
         self.config.narration_min_interval = self.narration.settings.min_interval
         self.config.narration_mode = self.narration.settings.mode
+        self.config.save()
+
+    def _on_tts_engine_changed(self) -> None:
+        self.config.tts_engine = str(self.tts_engine_combo.currentData() or "auto")
+        self.config.save()
+        self._rebuild_speaker()
+
+    def _on_piper_model_changed(self) -> None:
+        self.config.piper_model_path = self.piper_model_edit.text().strip()
+        self.config.save()
+        if str(self.tts_engine_combo.currentData() or "auto") in ("auto", "piper"):
+            self._rebuild_speaker()
+
+    def _pick_piper_model(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Choose Piper voice model",
+            self.piper_model_edit.text().strip() or str(Path.home()),
+            "Piper voice model (*.onnx);;All files (*)",
+        )
+        if not path:
+            return
+        self.piper_model_edit.setText(path)
+        self.piper_model_edit.setCursorPosition(0)
+        self.config.piper_model_path = path
+        self.config.save()
+        if str(self.tts_engine_combo.currentData() or "auto") != "windows":
+            self.tts_engine_combo.setCurrentIndex(max(0, self.tts_engine_combo.findData("piper")))
+            self.config.tts_engine = "piper"
+            self.config.save()
+        self._rebuild_speaker()
+
+    def _rebuild_speaker(self) -> None:
+        old = self.narration.speaker
+        try:
+            old.stop()
+            old.shutdown()
+        except Exception:
+            pass
+        speaker, resolved, message = create_speaker(
+            self.config.tts_engine, self.config.piper_model_path
+        )
+        self._tts_available = not isinstance(speaker, NullSpeaker)
+        self._tts_message = message
+        self._tts_engine_resolved = resolved
+        self.narration.speaker = speaker
+        self.narration_check.setEnabled(True)
+        self._refresh_tts_status()
+        if self._tts_available:
+            self.narration_log.log(f"TTS engine: {resolved}")
+
+    def _download_piper_voice(self) -> None:
+        """Download a small English Piper voice into %APPDATA%/VisionStudio/voices."""
+        try:
+            import requests  # type: ignore[import-not-found]
+        except Exception:
+            QMessageBox.warning(
+                self,
+                "Download unavailable",
+                "The 'requests' package is required to download a voice model.",
+            )
+            return
+
+        from ..core.config import config_dir
+
+        voices_dir = config_dir() / "voices" / "en_US-amy-low"
+        voices_dir.mkdir(parents=True, exist_ok=True)
+        base = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/amy/low"
+        files = ["en_US-amy-low.onnx", "en_US-amy-low.onnx.json"]
+        self.download_voice_button.setEnabled(False)
+        self.download_voice_button.setText("Downloading...")
+        self.tts_hint.setText("Downloading Piper voice model (first time only)...")
+        self.tts_hint.setStyleSheet(f"color: {theme.TEXT_DIM};")
+        QApplication.processEvents()
+
+        try:
+            for name in files:
+                dest = voices_dir / name
+                if dest.exists() and dest.stat().st_size > 0:
+                    continue
+                url = f"{base}/{name}"
+                with requests.get(url, stream=True, timeout=60) as resp:
+                    resp.raise_for_status()
+                    tmp = dest.with_suffix(dest.suffix + ".part")
+                    with tmp.open("wb") as f:
+                        for chunk in resp.iter_content(chunk_size=1024 * 256):
+                            if chunk:
+                                f.write(chunk)
+                    tmp.replace(dest)
+            model_path = voices_dir / "en_US-amy-low.onnx"
+            self.piper_model_edit.setText(str(model_path))
+            self.piper_model_edit.setCursorPosition(0)
+            self.config.piper_model_path = str(model_path)
+            self.config.tts_engine = "piper"
+            idx = self.tts_engine_combo.findData("piper")
+            if idx >= 0:
+                self.tts_engine_combo.blockSignals(True)
+                self.tts_engine_combo.setCurrentIndex(idx)
+                self.tts_engine_combo.blockSignals(False)
+            self.config.save()
+            self.narration_log.log(f"Downloaded Piper voice: {model_path}")
+            self._rebuild_speaker()
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Download failed", f"Could not download voice model:\n{exc}")
+            self.tts_hint.setText(f"Voice download failed: {exc}")
+            self.tts_hint.setStyleSheet(f"color: {theme.DANGER};")
+        finally:
+            self.download_voice_button.setEnabled(True)
+            self.download_voice_button.setText("Download small English voice")
 
     def _set_narration_enabled(self, enabled: bool) -> None:
         self.narration.set_enabled(enabled)
@@ -577,8 +683,17 @@ class InferenceTab(QWidget):
 
     def _test_voice(self) -> None:
         if not self._tts_available:
-            QMessageBox.information(self, "No voice engine", "pyttsx3 is not installed.")
+            QMessageBox.information(
+                self,
+                "No voice engine",
+                "No local TTS is ready.\n\n"
+                "Recommended: click 'Download small English voice' (Piper, offline),\n"
+                "or install pyttsx3 for Windows SAPI.",
+            )
             return
+        # Clear a previous runtime error so a retry can work.
+        if hasattr(self.narration.speaker, "error"):
+            self.narration.speaker.error = None
         self.narration.speaker.speak("Vision Studio narration is ready.")
         self.narration_log.log("Test voice queued")
         QTimer.singleShot(1500, self._refresh_tts_status)
@@ -588,15 +703,19 @@ class InferenceTab(QWidget):
         self._refresh_tts_status()
 
     def _refresh_tts_status(self) -> None:
-        if not self._tts_available:
-            return
         error = getattr(self.narration.speaker, "error", None)
+        if isinstance(self.narration.speaker, NullSpeaker) or not self._tts_available:
+            msg = error or getattr(self, "_tts_message", "No local TTS available.")
+            self.tts_hint.setText(msg)
+            self.tts_hint.setStyleSheet(f"color: {theme.DANGER};")
+            return
         if error:
             self.tts_hint.setText(error)
             self.tts_hint.setStyleSheet(f"color: {theme.DANGER};")
-        else:
-            self.tts_hint.setText("Windows SAPI voice. Speech is queued off the video thread.")
-            self.tts_hint.setStyleSheet("")
+            return
+        msg = getattr(self, "_tts_message", "Speech is queued off the video thread.")
+        self.tts_hint.setText(msg)
+        self.tts_hint.setStyleSheet("")
 
     # --------------------------------------------------------------- lifecycle
     def _is_running(self) -> bool:

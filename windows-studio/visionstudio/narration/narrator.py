@@ -419,22 +419,31 @@ def create_speaker(
         if not model.exists():
             return False
         try:
-            import piper  # type: ignore[import-not-found]  # noqa: F401
+            import importlib.util
 
-            return True
+            return importlib.util.find_spec("piper") is not None
         except Exception:
             return False
 
     def _windows_available() -> bool:
         try:
-            import pyttsx3  # noqa: F401
+            import importlib.util
 
-            return True
+            return importlib.util.find_spec("pyttsx3") is not None
         except Exception:
             return False
 
     if choice == "piper":
-        speaker: Speaker = PiperSpeaker(model_path=piper_model_path)
+        model = Path(str(piper_model_path or "").strip())
+        if not str(piper_model_path or "").strip():
+            speaker: Speaker = PiperSpeaker(model_path=piper_model_path)
+            speaker.error = "Piper selected but no voice model is set. Click 'Download small English voice' or browse to a .onnx model."
+            return (speaker, "piper", speaker.error)
+        if not model.exists():
+            speaker = PiperSpeaker(model_path=piper_model_path)
+            speaker.error = f"Piper model not found: {model}"
+            return (speaker, "piper", speaker.error)
+        speaker = PiperSpeaker(model_path=piper_model_path)
         return speaker, "piper", "Local Piper voice model. Speech is queued off the video thread."
 
     if choice == "windows":
@@ -445,10 +454,19 @@ def create_speaker(
         return speaker, "none", "pyttsx3 is not installed - narration disabled."
 
     # auto: prefer Piper when a model is configured, then Windows SAPI.
+    model = Path(str(piper_model_path or "").strip())
+    if model.exists():
+        # Model is configured; use Piper even if package/import fails so the
+        # error message tells the user exactly what to install.
+        return PiperSpeaker(model_path=piper_model_path), "piper", "Local Piper voice model. Speech is queued off the video thread."
     if _piper_ready():
         return PiperSpeaker(model_path=piper_model_path), "piper", "Local Piper voice model. Speech is queued off the video thread."
     if _windows_available():
-        return Pyttsx3Speaker(), "windows", "Windows SAPI voice. Speech is queued off the video thread."
+        return (
+            Pyttsx3Speaker(),
+            "windows",
+            "Windows SAPI voice (pyttsx3). If this does not work on your PC, switch Engine to 'Piper local model' and download a voice.",
+        )
     speaker = NullSpeaker()
     speaker.error = "No TTS engine available."
     return (
