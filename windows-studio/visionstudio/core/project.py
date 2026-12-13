@@ -284,13 +284,27 @@ class Project:
         return f"{slug}_{index:05d}.jpg"
 
     def delete_image(self, name: str) -> None:
-        try:
-            self.image_path(name).unlink(missing_ok=True)
-            self.label_path(name).unlink(missing_ok=True)
-        finally:
-            self._meta["images"] = [n for n in self.images if n != name]
+        self.delete_images([name])
+
+    def delete_images(self, names: Iterable[str]) -> int:
+        """Delete several images and their label files, saving project.json once.
+
+        Unknown names are ignored, so a stale selection never raises.
+        """
+        targets = [name for name in dict.fromkeys(names) if name in self.images]
+        if not targets:
+            return 0
+        for name in targets:
+            try:
+                self.image_path(name).unlink(missing_ok=True)
+                self.label_path(name).unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not delete %s: %s", name, exc)
             self._size_cache.pop(name, None)
-            self.save()
+        removed = set(targets)
+        self._meta["images"] = [n for n in self.images if n not in removed]
+        self.save()
+        return len(targets)
 
     # ------------------------------------------------------------ annotations
     def load_boxes(self, name: str) -> list[Box]:

@@ -8,6 +8,7 @@ import cv2
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -99,7 +100,13 @@ class LabelingTab(QWidget):
         self.image_list = QListWidget()
         self.image_list.setIconSize(QSize(10, 10))
         self.image_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.image_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.image_list.setToolTip("Click to open. Ctrl/Shift+click to select several, then press Delete.")
         self.image_list.currentRowChanged.connect(self._on_image_selected)
+        self.image_list.itemSelectionChanged.connect(self._on_image_selection_changed)
+        delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.image_list)
+        delete_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        delete_shortcut.activated.connect(self._remove_selected_images)
         card.add(self.image_list, 1)
         self.image_count_label = QLabel("No project open")
         self.image_count_label.setObjectName("Dim")
@@ -107,7 +114,10 @@ class LabelingTab(QWidget):
         card.add(self.image_count_label)
         self.remove_image_button = QPushButton("Remove image")
         self.remove_image_button.setObjectName("Ghost")
-        self.remove_image_button.clicked.connect(self._remove_current_image)
+        self.remove_image_button.setToolTip(
+            "Remove the selected image(s) and their labels (Delete). Ctrl/Shift+click selects several."
+        )
+        self.remove_image_button.clicked.connect(self._remove_selected_images)
         self.remove_image_button.setEnabled(False)
         card.add(self.remove_image_button)
         return card
@@ -522,30 +532,69 @@ class LabelingTab(QWidget):
         self._on_image_selected(row)
 
     def _remove_current_image(self) -> None:
-        if self.project is None or not self._current_name:
+        self._remove_selected_images()
+
+    def _selected_image_names(self) -> list[str]:
+        if self.project is None:
+            return []
+        names: list[str] = []
+        for item in self.image_list.selectedItems():
+            row = self.image_list.row(item)
+            if 0 <= row < len(self.project.images):
+                names.append(self.project.images[row])
+        return names
+
+    def _on_image_selection_changed(self) -> None:
+        count = len(self.image_list.selectedItems())
+        self.remove_image_button.setEnabled(count > 0)
+        self.remove_image_button.setText(
+            "Remove image" if count <= 1 else f"Remove {count} images"
+        )
+
+    def _remove_selected_images(self) -> None:
+        if self.project is None:
             return
-        name = self._current_name
+        names = self._selected_image_names()
+        if not names:
+            return
+        if len(names) == 1:
+            question = f"Remove '{names[0]}' and its annotations from the project?"
+        else:
+            question = f"Remove {len(names)} selected images and their annotations?"
         confirm = QMessageBox.question(
             self,
-            "Remove image",
-            f"Remove '{name}' and its annotations from the project?",
+            "Remove images",
+            question + "\nThis cannot be undone.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel,
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
+
+        first_row = min(self.image_list.row(item) for item in self.image_list.selectedItems())
+        # Cancel a pending auto-save: the current image may be about to disappear.
         self._dirty = False
         self._save_timer.stop()
-        self.project.delete_image(name)
+        self.project.delete_images(names)
+
+        remaining = self.project.images
         self._current_name = ""
         self._refresh_image_list()
         self._refresh_progress()
         self.imagesChanged.emit()
-        if self.image_list.count():
-            self.image_list.setCurrentRow(0)
+
+        if remaining:
+            row = min(first_row, len(remaining) - 1)
+            self.image_list.setCurrentRow(row)
+            self.image_list.setFocus()
         else:
             self.canvas.set_image(None)
+            self.canvas.set_class_names(self.project.classes)
             self.image_name_label.setText("No image")
+            self.dims_label.setText("")
+            self.box_list.clear()
+            self.save_state.setText("Saved")
+            self.save_state.setStyleSheet("")
 
     def on_images_added(self) -> None:
         self._refresh_image_list()
