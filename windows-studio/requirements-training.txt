@@ -1,0 +1,6 @@
+# Optional training stack (large: PyTorch + Ultralytics).
+# Only needed for the "Training & ONNX Export" tab.
+# Install with: py -m pip install -r requirements-training.txt
+ultralytics>=8.3
+onnx>=1.15
+onnxslim>=0.1
