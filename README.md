@@ -44,8 +44,8 @@ Vision Studio/
 │   │   ├── narration/             cooldown/debounce engine + pyttsx3 speaker thread
 │   │   └── ui/                    Qt widgets, annotation canvas, four tabs
 │   ├── tools/make_demo_model.py   Build a synthetic ONNX detector for testing
-│   ├── tools/smoke_ui.py          Offscreen end-to-end UI + inference check
-│   └── tests/                     pytest suite (47 tests, no network required)
+│   ├── tools/smoke_ui.py          End-to-end UI + inference smoke check
+│   └── tests/                     pytest suite (49 tests, no external network)
 │
 └── README.md
 ```
@@ -279,7 +279,7 @@ press Start again; the studio's MJPEG client reconnects with backoff automatical
 ## Design notes
 
 - **No OpenCV `VideoCapture` for MJPEG.** The custom client finds JPEG SOI/EOI markers,
-  decodes with Pillow, reports reconnect attempts, and never blocks the UI thread.
+  decodes with OpenCV, reports reconnect attempts, and never blocks the UI thread.
 - **Only the newest frame matters.** Both the Android hub and the desktop sources keep a
   single latest frame, so a slow model or slow network drops frames instead of lagging
   behind reality.
