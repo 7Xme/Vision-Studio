@@ -6,7 +6,7 @@ import logging
 
 import cv2
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSplitter,
@@ -101,21 +102,33 @@ class LabelingTab(QWidget):
         self.image_list.setIconSize(QSize(10, 10))
         self.image_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.image_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.image_list.setToolTip("Click to open. Ctrl/Shift+click to select several, then press Delete.")
+        self.image_list.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.image_list.setToolTip(
+            "Click to open. Ctrl/Shift+click to select several, then Delete to remove.\n"
+            "Right-click for actions."
+        )
+        self.image_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.image_list.customContextMenuRequested.connect(self._image_list_menu)
         self.image_list.currentRowChanged.connect(self._on_image_selected)
         self.image_list.itemSelectionChanged.connect(self._on_image_selection_changed)
         delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.image_list)
         delete_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
         delete_shortcut.activated.connect(self._remove_selected_images)
+        backspace_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Backspace), self.image_list)
+        backspace_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        backspace_shortcut.activated.connect(self._remove_selected_images)
+        select_all = QShortcut(QKeySequence.StandardKey.SelectAll, self.image_list)
+        select_all.setContext(Qt.ShortcutContext.WidgetShortcut)
+        select_all.activated.connect(self.image_list.selectAll)
         card.add(self.image_list, 1)
         self.image_count_label = QLabel("No project open")
         self.image_count_label.setObjectName("Dim")
         self.image_count_label.setWordWrap(True)
         card.add(self.image_count_label)
-        self.remove_image_button = QPushButton("Remove image")
+        self.remove_image_button = QPushButton("Remove selected")
         self.remove_image_button.setObjectName("Ghost")
         self.remove_image_button.setToolTip(
-            "Remove the selected image(s) and their labels (Delete). Ctrl/Shift+click selects several."
+            "Remove the selected image(s) and their labels (Delete). Ctrl/Shift+click to select several."
         )
         self.remove_image_button.clicked.connect(self._remove_selected_images)
         self.remove_image_button.setEnabled(False)
@@ -548,8 +561,32 @@ class LabelingTab(QWidget):
         count = len(self.image_list.selectedItems())
         self.remove_image_button.setEnabled(count > 0)
         self.remove_image_button.setText(
-            "Remove image" if count <= 1 else f"Remove {count} images"
+            "Remove selected" if count <= 1 else f"Remove {count} images"
         )
+
+    def _image_list_menu(self, position) -> None:
+        if self.project is None or not self.project.images:
+            return
+        item = self.image_list.itemAt(position)
+        if item is not None and not item.isSelected():
+            # Right-clicking an unselected row targets that row (standard list behavior).
+            self.image_list.clearSelection()
+            self.image_list.setCurrentItem(item)
+        menu = QMenu(self)
+        count = len(self.image_list.selectedItems())
+        remove = QAction(
+            "Remove selected image" if count <= 1 else f"Remove {count} selected images",
+            self,
+        )
+        remove.setEnabled(count > 0)
+        remove.triggered.connect(self._remove_selected_images)
+        menu.addAction(remove)
+        menu.addSeparator()
+        select_all = QAction("Select all images", self)
+        select_all.setEnabled(self.image_list.count() > 0)
+        select_all.triggered.connect(self.image_list.selectAll)
+        menu.addAction(select_all)
+        menu.exec(self.image_list.mapToGlobal(position))
 
     def _remove_selected_images(self) -> None:
         if self.project is None:
