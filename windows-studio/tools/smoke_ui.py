@@ -1,4 +1,7 @@
-"""Offscreen UI smoke test used during development.
+"""End-to-end UI smoke test used during development.
+
+Renders all four tabs in a real window, labels a few frames and runs live
+inference against the synthetic demo model, then saves screenshots.
 
 Run:  py tools/smoke_ui.py
 """
