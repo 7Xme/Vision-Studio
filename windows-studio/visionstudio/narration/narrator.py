@@ -61,6 +61,8 @@ class Pyttsx3Speaker:
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return
+            # Clear a previous init failure so we can retry (e.g. transient COM issue).
+            self.error = None
             self._thread = threading.Thread(target=self._run, name="tts-speaker", daemon=True)
             self._thread.start()
 
@@ -98,7 +100,17 @@ class Pyttsx3Speaker:
             thread.join(timeout=2.0)
 
     def _run(self) -> None:
+        co_initialized = False
         try:
+            # SAPI5 (Windows default) uses COM and must be initialized on this thread.
+            try:
+                import pythoncom  # type: ignore[import-not-found]
+
+                pythoncom.CoInitialize()
+                co_initialized = True
+            except Exception:
+                pass
+
             import pyttsx3
 
             engine = pyttsx3.init()
@@ -108,24 +120,42 @@ class Pyttsx3Speaker:
         except Exception as exc:  # noqa: BLE001 - voices may be missing on the machine
             self.error = f"TTS unavailable: {exc}"
             log.warning(self.error)
+            if co_initialized:
+                try:
+                    import pythoncom  # type: ignore[import-not-found]
+
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
             return
 
-        while True:
-            try:
-                text = self._queue.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            if text is None:
-                break
-            try:
-                self._engine.say(text)
-                self._engine.runAndWait()
-            except Exception as exc:  # noqa: BLE001
-                log.warning("Speech failed: %s", exc)
         try:
-            self._engine.stop()
-        except Exception:  # noqa: BLE001
-            pass
+            while True:
+                try:
+                    text = self._queue.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if text is None:
+                    break
+                try:
+                    self._engine.say(text)
+                    self._engine.runAndWait()
+                except Exception as exc:  # noqa: BLE001
+                    self.error = f"Speech failed: {exc}"
+                    log.warning("Speech failed: %s", exc)
+        finally:
+            try:
+                self._engine.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            self._engine = None
+            if co_initialized:
+                try:
+                    import pythoncom  # type: ignore[import-not-found]
+
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
 
 
 @dataclass

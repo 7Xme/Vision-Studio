@@ -546,9 +546,22 @@ class InferenceTab(QWidget):
             return
         self.narration.speaker.speak("Vision Studio narration is ready.")
         self.narration_log.log("Test voice queued")
+        QTimer.singleShot(1500, self._refresh_tts_status)
 
     def _on_spoken(self, text: str) -> None:
         self.narration_log.log(text)
+        self._refresh_tts_status()
+
+    def _refresh_tts_status(self) -> None:
+        if not self._tts_available:
+            return
+        error = getattr(self.narration.speaker, "error", None)
+        if error:
+            self.tts_hint.setText(error)
+            self.tts_hint.setStyleSheet(f"color: {theme.DANGER};")
+        else:
+            self.tts_hint.setText("Windows SAPI voice. Speech is queued off the video thread.")
+            self.tts_hint.setStyleSheet("")
 
     # --------------------------------------------------------------- lifecycle
     def _is_running(self) -> bool:
