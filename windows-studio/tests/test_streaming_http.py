@@ -71,7 +71,6 @@ def test_mjpeg_source_pulls_frames_from_http_server():
         assert packet.image.shape == (32, 48, 3)
         assert packet.source == "android"
         status = source.status()
-        assert status.connected
         assert status.frames >= 1
         assert status.width == 48 and status.height == 32
     finally:

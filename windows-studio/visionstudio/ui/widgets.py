@@ -349,7 +349,7 @@ class VideoView(QWidget):
         font.setPointSize(8)
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)
-        width = painter.fontMetrics().horizontalAdvance(self._status) + 22
+        width = painter.fontMetrics().horizontalAdvance(self._status) + 34
         chip = QRectF(rect.x() + 12, rect.y() + 12, width, 22)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(10, 14, 20, 210))

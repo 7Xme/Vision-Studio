@@ -1,6 +1,8 @@
 package com.visionstudio.streamer.camera
 
+import android.content.res.Configuration
 import android.util.Size
+import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -12,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -33,6 +36,7 @@ fun CameraPreview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val orientation = LocalConfiguration.current.orientation
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -43,7 +47,7 @@ fun CameraPreview(
 
     AndroidView(factory = { previewView }, modifier = modifier)
 
-    DisposableEffect(lensFacing, captureSize) {
+    DisposableEffect(lensFacing, captureSize, orientation) {
         val executor = ContextCompat.getMainExecutor(context)
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
@@ -57,7 +61,10 @@ fun CameraPreview(
                     .requireLensFacing(lensFacing)
                     .build()
 
+                val rotation = context.display.rotation
+
                 val preview = Preview.Builder()
+                    .setTargetRotation(rotation)
                     .build()
                     .also { it.surfaceProvider = previewView.surfaceProvider }
 
@@ -72,6 +79,7 @@ fun CameraPreview(
 
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(resolutionSelector)
+                    .setTargetRotation(rotation)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .build()

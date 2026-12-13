@@ -153,12 +153,18 @@ QPushButton#Danger {{
     border: 1px solid #6E2B30;
 }}
 QPushButton#Danger:hover {{ background-color: #4A2024; }}
+QPushButton#Danger:disabled {{
+    background-color: #241417;
+    color: #7A4A4E;
+    border-color: #3A2226;
+}}
 QPushButton#Ghost {{
     background-color: transparent;
     border: 1px solid {BORDER};
     color: {TEXT_MUTED};
 }}
 QPushButton#Ghost:hover {{ color: {TEXT}; border-color: #46556B; background-color: #1A212B; }}
+QPushButton#Ghost:disabled {{ color: #4D5766; border-color: {BORDER_SOFT}; background: transparent; }}
 QPushButton#Icon {{
     padding: 5px 9px;
     font-size: 14px;

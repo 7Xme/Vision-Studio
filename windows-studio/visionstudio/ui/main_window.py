@@ -234,6 +234,8 @@ class MainWindow(QMainWindow):
 
     # --------------------------------------------------------------- project
     def new_project(self) -> None:
+        if not self._stop_training_if_running():
+            return
         default = Path(self.config.last_project).parent if self.config.last_project else Path.home()
         dialog = NewProjectDialog(self, str(default))
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -248,6 +250,8 @@ class MainWindow(QMainWindow):
         self.show_status(f"Created project '{project.name}'.")
 
     def open_project(self) -> None:
+        if not self._stop_training_if_running():
+            return
         start = self.config.last_project or str(Path.home())
         folder = QFileDialog.getExistingDirectory(self, "Open Vision Studio project", start)
         if not folder:
@@ -276,6 +280,22 @@ class MainWindow(QMainWindow):
             self.labeling_tab.flush()
         self.capture_tab.stop_source()
         self.inference_tab.stop_inference()
+
+    def _stop_training_if_running(self) -> bool:
+        if not self.training_tab.is_busy:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Training in progress",
+            "A training or export job is still running.\n\n"
+            "Stop it and switch projects? The run will be cancelled.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        self.training_tab.cancel_job()
+        return True
 
     def _refresh_project_ui(self) -> None:
         if self.project is None:
@@ -345,6 +365,8 @@ class MainWindow(QMainWindow):
         self.inference_tab.shutdown()
         if self.project is not None:
             self.config.last_project = str(self.project.root)
+        if self.training_tab.is_busy:
+            self.training_tab.cancel_job()
         self.training_tab.flush()
         self.config.save(self._config_path)
         super().closeEvent(event)

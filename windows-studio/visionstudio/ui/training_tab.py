@@ -56,6 +56,7 @@ class TrainingTab(QWidget):
         self.config = config
         self.project: Project | None = None
         self._job: TrainingJob | None = None
+        self._suppress_finish = False
         self._data_yaml = ""
         self._last_best = ""
         self._build_ui()
@@ -335,10 +336,10 @@ class TrainingTab(QWidget):
             return  # keep the live training message on screen
         elif yaml_path.exists():
             self.dataset_info.setText("Dataset prepared. Re-prepare after adding or editing labels.")
-            self.dataset_info.setStyleSheet(f"color: {theme.MUTED};")
+            self.dataset_info.setStyleSheet(f"color: {theme.TEXT_MUTED};")
         else:
             self.dataset_info.setText("Dataset not prepared yet. Press “Prepare dataset” before training.")
-            self.dataset_info.setStyleSheet(f"color: {theme.MUTED};")
+            self.dataset_info.setStyleSheet(f"color: {theme.TEXT_MUTED};")
 
     def _refresh_stack_state(self) -> None:
         available, reason = training_available()
@@ -422,6 +423,7 @@ class TrainingTab(QWidget):
     def _start_job(self, config: TrainingConfig) -> None:
         self.progress.setRange(0, 0)  # busy until first epoch arrives
         self.progress.setValue(0)
+        self._suppress_finish = False
         self.epoch_label.setStyleSheet("")
         self.epoch_label.setText("Starting…")
         self.eta_label.setText("")
@@ -497,6 +499,12 @@ class TrainingTab(QWidget):
     def _on_finished(self, result: TrainingResult) -> None:
         self._job = None
         self._set_running(False)
+        if self._suppress_finish:
+            # The user switched projects and cancelled this job on purpose.
+            self._suppress_finish = False
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            return
         self.progress.setRange(0, 100)
         if not result.ok:
             self.progress.setValue(0)
@@ -595,6 +603,25 @@ class TrainingTab(QWidget):
         self._on_log(f"Exporting {Path(weights).name} → {destination}")
 
     # ------------------------------------------------------------------ public
+    @property
+    def is_busy(self) -> bool:
+        return self._job is not None and self._job.is_running
+
+    def cancel_job(self) -> None:
+        """Stop a running job without reporting it as a failure."""
+        job = self._job
+        if job is None:
+            return
+        self._suppress_finish = True
+        job.stop()
+        self._job = None
+        self._set_running(False)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.epoch_label.setStyleSheet("")
+        self.epoch_label.setText("Cancelled")
+        self._on_log("Job cancelled because the project changed.")
+
     def refresh(self) -> None:
         """Reload dataset statistics after labeling/capture changes."""
         self._refresh_stats()

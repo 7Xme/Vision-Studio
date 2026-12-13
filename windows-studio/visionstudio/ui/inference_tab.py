@@ -366,8 +366,11 @@ class InferenceTab(QWidget):
     # ------------------------------------------------------------------ config
     def _apply_config(self) -> None:
         self.model_edit.setText(self.config.model_path)
+        self.model_edit.setCursorPosition(0)
         self.url_edit.setText(self.config.stream_url)
+        self.url_edit.setCursorPosition(0)
         self.folder_edit.setText(self.config.image_folder)
+        self.folder_edit.setCursorPosition(0)
         self.webcam_spin.setCurrentText(str(self.config.webcam_index))
         index = self.source_combo.findData(self.config.source_kind)
         self.source_combo.setCurrentIndex(index if index >= 0 else 0)
@@ -423,6 +426,9 @@ class InferenceTab(QWidget):
         if not path:
             QMessageBox.information(self, "No model", "Choose an .onnx model file first.")
             return False
+        path = str(Path(path).expanduser().resolve())
+        self.model_edit.setText(path)
+        self.model_edit.setCursorPosition(0)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             detector = OnnxDetector(path, class_names=self.project.classes if self.project else None)
@@ -457,6 +463,7 @@ class InferenceTab(QWidget):
 
     def set_model(self, path: str) -> None:
         self.model_edit.setText(path)
+        self.model_edit.setCursorPosition(0)
         self.model_error.setVisible(False)
         if not self._is_running():
             self._load_model()
